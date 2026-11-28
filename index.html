@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Слова — онлайн-игра</title>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <style>
 :root{--bg:#f3f2fb;--bg2:#e6e3fb;--card:#fff;--text:#16151f;--mut:#80809a;--ac:#6d5efc;--ac2:#4f46e5;--bd:#e4e3f0;--in:#f8f8fd;--ok:#12b981;--gold:#fbbf24;--r:18px}
 @media(prefers-color-scheme:dark){:root{--bg:#0f0e17;--bg2:#1b1833;--card:#1a1927;--text:#f1f0fa;--mut:#8f8fab;--bd:#2c2b40;--in:#14131f;--ac:#7c6fff}}
@@ -139,8 +139,8 @@ canvas{position:fixed;inset:0;pointer-events:none;z-index:8}
 <script>
 const state={role:null,myName:'',roomId:'',players:[],mode:'match',themes:[],themesLeft:[],phase:'lobby',roundNumber:0,currentTheme:'',submissions:{},submitted:[],marked:{},markedDone:[],scores:{},roundScores:{}};
 const PACK=['Еда','Животные','Города','Лето','Школа','Кино','Работа','Спорт','Музыка','Праздник','Море','Зима','Транспорт','Профессии','Интернет','Детство','Путешествия','Одежда','Дом','Цвета','Сказки','Страх','Любовь','Деньги','Космос'];
-const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}]},debug:0};
-let ui='home',peer=null,conn=null,conns=[],myMarks=[],lastPhase=null,lastRound=-1,joining=false;
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081'];
+let ui='home',myMarks=[],lastPhase=null,lastRound=-1,joining=false;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const host=()=>state.role==='host';
@@ -149,7 +149,7 @@ const av=n=>`<div class="av" style="background:hsl(${hue(n)} 65% 55%)">${esc((n.
 const me=n=>n===state.myName?' (вы)':'';
 const norm=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]/gu,'');
 const plural=(n,f)=>{const a=n%10,b=n%100;return a===1&&b!==11?f[0]:a>=2&&a<=4&&(b<10||b>=20)?f[1]:f[2]};
-const code6=()=>{const c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';return Array.from({length:6},()=>c[Math.random()*c.length|0]).join('')};
+const code5=()=>{const c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';return Array.from({length:5},()=>c[Math.random()*c.length|0]).join('')};
 const link=()=>location.origin+location.pathname+'#'+state.roomId;
 const sorted=()=>[...state.players].sort((a,b)=>(state.scores[b.name]||0)-(state.scores[a.name]||0));
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('on'),2600)}
@@ -177,49 +177,63 @@ function removeTheme(i){state.themes.splice(i,1);renderThemes()}
 function randThemes(){PACK.filter(t=>!state.themes.includes(t)).sort(()=>Math.random()-.5).slice(0,5).forEach(t=>state.themes.push(t));renderThemes()}
 function renderThemes(){$('tl').innerHTML=state.themes.map((t,i)=>`<span class="chip">${esc(t)}<button onclick="removeTheme(${i})">✕</button></span>`).join('');$('tc').textContent=state.themes.length;$('mk').disabled=!state.themes.length}
 
+// ---------- transport (MQTT relay) ----------
+const TP=c=>'slova1/'+c+'/';
+let mq=null,myId=Math.random().toString(36).slice(2,10),ids={},seen={},lastMsg=0;
+const pub=(t,m)=>{if(mq&&mq.connected)mq.publish(t,JSON.stringify(m),{qos:1})};
+const mqConnect=i=>new Promise((ok,no)=>{const c=mqtt.connect(BROKERS[i],{connectTimeout:6000,reconnectPeriod:0,clientId:'slova_'+myId+Math.random().toString(36).slice(2,6)});const t=setTimeout(()=>{c.end(true);no()},7000);c.once('connect',()=>{clearTimeout(t);ok(c)});c.once('error',()=>{clearTimeout(t);c.end(true);no()})});
+
 // ---------- host ----------
-function createRoom(){
+async function createRoom(){
   if(!state.themes.length)return;
-  Object.assign(state,{role:'host',players:[{name:state.myName,isHost:true}],scores:{[state.myName]:0},phase:'lobby'});
-  const code=code6();render();
-  peer=new Peer('words-'+code,ICE);
-  peer.on('open',()=>{state.roomId=code;render()});
-  peer.on('connection',c=>{conns.push(c);c.on('data',m=>onClient(m,c));c.on('close',()=>onLeave(c))});
-  peer.on('error',e=>{if(e.type==='unavailable-id'){peer.destroy();conns=[];createRoom()}else fatal('Ошибка сети: '+(e.type||e.message))});
+  $('mk').disabled=true;$('mk').textContent='Создаём комнату…';
+  let bi=0;mq=null;
+  for(;bi<BROKERS.length;bi++){try{mq=await mqConnect(bi);break}catch(e){}}
+  $('mk').textContent='Создать комнату';renderThemes();
+  if(!mq)return toast('Нет связи с сервером. Попробуйте другую сеть или позже');
+  const code='ABC'[bi]+code5();
+  Object.assign(state,{role:'host',players:[{name:state.myName,isHost:true}],scores:{[state.myName]:0},phase:'lobby',roomId:code});
+  mq.on('message',(t,p)=>{try{onClient(JSON.parse(p))}catch(e){}});
+  mq.on('close',()=>fatal('Потеряна связь с сервером'));
+  mq.subscribe(TP(code)+'h',{qos:1});
+  setInterval(()=>{const now=Date.now();Object.keys(ids).forEach(i=>{if(now-(seen[i]||0)>25000)onLeave(ids[i])});pubState()},5000);
+  render();
 }
-function reject(c,m){c.send({type:'error',message:m});setTimeout(()=>c.close(),300)}
-function onClient(m,c){
+function onClient(m){
+  const id=m.id;if(!id)return;seen[id]=Date.now();
+  const err=msg=>pub(TP(state.roomId)+'c',{type:'error',to:id,message:msg});
+  if(m.type==='hb')return;
+  if(m.type==='leave'){if(ids[id])onLeave(ids[id]);return}
   if(m.type==='join'){
     const n=String(m.name||'').trim().slice(0,20);
-    if(!n)return reject(c,'Пустое имя');
-    if(state.phase!=='lobby')return reject(c,'Игра уже началась');
-    if(state.players.length>=10)return reject(c,'Комната заполнена (10/10)');
-    if(state.players.some(p=>p.name===n))return reject(c,'Такое имя уже занято — выберите другое');
-    c.playerName=n;state.players.push({name:n,isHost:false});state.scores[n]=0;broadcast();
-  }else if(!c.playerName)return;
-  else if(m.type==='submitWords'&&state.phase==='collecting'&&Array.isArray(m.words)){
-    state.submissions[c.playerName]=m.words.slice(0,5).map(w=>String(w).slice(0,30));
-    if(!state.submitted.includes(c.playerName))state.submitted.push(c.playerName);
+    if(ids[id]===n)return pubState();
+    if(!n)return err('Пустое имя');
+    if(state.phase!=='lobby')return err('Игра уже началась');
+    if(state.players.length>=10)return err('Комната заполнена (10/10)');
+    if(state.players.some(p=>p.name===n))return err('Такое имя уже занято — выберите другое');
+    ids[id]=n;state.players.push({name:n,isHost:false});state.scores[n]=0;broadcast();return;
+  }
+  const name=ids[id];if(!name)return;
+  if(m.type==='submitWords'&&state.phase==='collecting'&&Array.isArray(m.words)){
+    state.submissions[name]=m.words.slice(0,5).map(w=>String(w).slice(0,30));
+    if(!state.submitted.includes(name))state.submitted.push(name);
     broadcast();checkSubmitted();
   }else if(m.type==='markDone'&&state.phase==='marking'&&Array.isArray(m.indices)){
-    state.marked[c.playerName]=m.indices.filter(i=>Number.isInteger(i)&&i>=0&&i<5);
-    if(!state.markedDone.includes(c.playerName))state.markedDone.push(c.playerName);
+    state.marked[name]=m.indices.filter(i=>Number.isInteger(i)&&i>=0&&i<5);
+    if(!state.markedDone.includes(name))state.markedDone.push(name);
     broadcast();checkMarked();
   }
 }
-function onLeave(c){
-  conns=conns.filter(x=>x!==c);const n=c.playerName;if(!n)return;
+function onLeave(n){
+  Object.keys(ids).forEach(i=>{if(ids[i]===n)delete ids[i]});
   state.players=state.players.filter(p=>p.name!==n);
   state.submitted=state.submitted.filter(x=>x!==n);state.markedDone=state.markedDone.filter(x=>x!==n);delete state.marked[n];
   toast(n+' вышел(а)');
   if(state.phase==='collecting')checkSubmitted();if(state.phase==='marking')checkMarked();
   broadcast();
 }
-function broadcast(){
-  if(!host())return;
-  const {role,myName,...shared}=state;
-  conns.forEach(c=>{if(c.open)c.send({type:'state',state:shared})});render();
-}
+function pubState(){const {role,myName,...shared}=state;pub(TP(state.roomId)+'c',{type:'state',state:shared})}
+function broadcast(){if(!host())return;pubState();render()}
 function startGame(){
   if(!host())return;
   if(state.players.length<2)return toast('Нужно минимум 2 игрока');
@@ -246,26 +260,39 @@ function nextRound(){
 }
 
 // ---------- client ----------
-function joinRoom(forced){
+async function joinRoom(forced){
   const code=(forced||$('rc').value).trim().toUpperCase();
   if(!code)return $('rc').focus();
   if(joining)return;joining=true;
   const btns=['jb','home-main'].map($);btns.forEach(b=>{b.disabled=true});$('jb').textContent='Подключаемся…';
-  const reset=m=>{joining=false;btns.forEach(b=>b.disabled=false);$('jb').textContent='Войти';state.role=null;if(peer)peer.destroy();toast(m);ui='join';$('rc').value=code;render()};
-  state.roomId=code;peer=new Peer(ICE);
-  const t=setTimeout(()=>reset('Не удалось подключиться. Проверьте код или попробуйте ещё раз'),15000);
-  peer.on('open',()=>{
-    conn=peer.connect('words-'+code,{reliable:true});
-    conn.on('open',()=>{clearTimeout(t);joining=false;state.role='client';conn.send({type:'join',name:state.myName})});
-    conn.on('data',m=>{
-      if(m.type==='state'){Object.assign(state,m.state);render()}
-      else if(m.type==='error'){fatal(m.message)}
-    });
-    conn.on('close',()=>{if(state.role)fatal('Хост отключился — игра закончена')});
+  const reset=m=>{joining=false;btns.forEach(b=>b.disabled=false);$('jb').textContent='Войти';state.role=null;if(mq)mq.end(true);toast(m);ui='join';$('rc').value=code;render()};
+  const bi='ABC'.indexOf(code[0]);
+  if(code.length!==6||bi<0)return reset('Неверный код комнаты');
+  state.roomId=code;
+  try{mq=await mqConnect(bi)}catch(e){return reset('Нет связи с сервером. Попробуйте другую сеть')}
+  let joined=false;
+  const t=setTimeout(()=>reset('Комната не найдена или хост не в сети'),9000);
+  mq.on('message',(tp,p)=>{
+    let m;try{m=JSON.parse(p)}catch(e){return}
+    if(m.to&&m.to!==myId)return;
+    if(m.type==='error'){clearTimeout(t);return fatal(m.message)}
+    if(m.type!=='state')return;
+    if(!joined){
+      if(!m.state.players.some(x=>x.name===state.myName))return;
+      joined=true;clearTimeout(t);joining=false;state.role='client';
+      setInterval(()=>{pub(TP(code)+'h',{type:'hb',id:myId});if(Date.now()-lastMsg>20000)fatal('Хост отключился — игра закончена')},5000);
+    }
+    lastMsg=Date.now();Object.assign(state,m.state);render();
   });
-  peer.on('error',e=>{clearTimeout(t);e.type==='peer-unavailable'?reset('Комната не найдена. Проверьте код'):reset('Ошибка: '+(e.type||e.message))});
+  mq.on('close',()=>{if(state.role)fatal('Связь потеряна')});
+  mq.subscribe(TP(code)+'c',{qos:1},()=>{
+    lastMsg=Date.now();
+    const j=()=>pub(TP(code)+'h',{type:'join',id:myId,name:state.myName});
+    j();setTimeout(()=>{if(!joined)j()},3500);
+  });
 }
-const send=m=>{if(conn&&conn.open)conn.send(m)};
+const send=m=>pub(TP(state.roomId)+'h',{...m,id:myId});
+addEventListener('pagehide',()=>{if(state.role==='client')send({type:'leave'})});
 
 // ---------- actions ----------
 function submitWords(){
