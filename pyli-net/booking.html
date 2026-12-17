@@ -1,0 +1,27 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Запись — Пыли.нет | Автоклининг в Санкт-Петербурге</title><meta name="description" content="Запись. Расчёт стоимости ухода за салоном."><link rel="stylesheet" href="style.css">
+<script defer src="jquery.min.js"></script>
+<script defer src="ui.js"></script>
+<script defer src="app.js"></script></head><body id="top"><a class="skip" href="#content">К содержанию</a>
+<header><a class="logo" href="index.html">✦ Пыли<span>.нет</span></a>
+<nav><a href="index.html" >Главная</a><a href="services.html" >Услуги и цены</a><a href="about.html" >О студии</a><a href="booking.html" aria-current="page">Запись</a></nav>
+<details class="finder"><summary>Поиск</summary><input type="search" aria-label="Поиск по сайту" placeholder="Например, химчистка">
+<div class="matches" aria-live="polite"></div></details><a class="btn" href="about.html#contacts">Контакты ↗</a></header>
+<div class="notice">Учебный сайт · Услуги не оказываются</div>
+<main id="content">
+<section><small>ПРЕДВАРИТЕЛЬНАЯ ЗАПИСЬ</small>
+<h1>Рассчитайте стоимость</h1>
+<form>
+<div class="grid two">
+<div>
+<label>Услуга<select id="service"><option value="0">Экспресс-уборка</option><option value="1">Химчистка салона</option><option value="2">Полный комплекс</option></select></label>
+<label>Автомобиль<select id="car"><option value="0">Седан</option><option value="1">Кроссовер</option><option value="2">Минивэн</option></select></label>
+<label><input type="checkbox" id="fur">Удаление шерсти (+600 ₽)</label><output id="total"></output>Оплата в студии после приёмки.</div>
+<div>
+<label>Имя (пример)<input id="client" required maxlength="45" pattern=".*\S.*" autocomplete="off"></label>
+<label>Учебный номер (11 цифр)<input type="tel" id="phone" autocomplete="off" placeholder="+79001234567" required pattern="[+]?[78][0-9]{10}"></label>
+<label>Желаемая дата<input type="date" id="day" required></label><button>Сформировать заявку →</button></div></div>Используйте вымышленные данные. Данные остаются на устройстве. Время визита не бронируется.<p id="result" role="status"></p><a hidden class="link" id="save" download="request.txt">Скачать заявку</a></form></section></main>
+<footer>
+<div>© Пыли.нет · Учебный проект<br>ул. Автомобильная, 10 • 09:00–21:00</div>
+<nav><a href="index.html" >Главная</a><a href="services.html" >Услуги и цены</a><a href="about.html" >О студии</a><a href="booking.html" aria-current="page">Запись</a></nav><a href="#top">Наверх ↑</a>
+<details class="finder"><summary>Поиск и карта сайта</summary><input type="search" aria-label="Поиск по сайту" placeholder="Например, химчистка">
+<div class="matches" aria-live="polite"></div></details></footer></body></html>
