@@ -26,7 +26,7 @@ header .btn{background:#102729;color:white}
 article,form{padding:26px;background:white;border-radius:18px;min-width:0}
 article p{color:#42595c}
 .link{text-decoration:underline;text-underline-offset:5px}
-input,select,textarea,video,audio{width:100%;font:inherit}
+input,select,textarea,video{width:100%;font:inherit}
 input,select,textarea{padding:11px;border:1px solid #879e9c;border-radius:9px;margin:5px 0 16px;background:white;color:inherit}
 input[type=checkbox]{width:auto;margin-right:8px}
 label,output{display:block}
@@ -48,7 +48,7 @@ h2{font-size:32px}
 .btn{padding:13px 17px}
 }
 
-.notice{text-align:center;background:#d8f6ee;font-size:14px;padding:4px}
+
 h1,h2,h3{font-family:Georgia,"Times New Roman",serif}
 .hero{position:relative;isolation:isolate;background:#041719}
 .cover,.hero:after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 57%;z-index:-2}
